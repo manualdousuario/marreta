@@ -1,57 +1,86 @@
-name: ✅ CI
+name: CI
 
 on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to verify for a release
+        type: string
+        required: false
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
-  workflow_call: {}
 
 jobs:
   php-lint:
-    name: 🔍 PHP syntax check
+    name: PHP syntax check
     runs-on: ubuntu-24.04
 
     steps:
-      - name: 📥 Checkout code
-        uses: actions/checkout@v6
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
-      - name: 🐘 Install PHP
+      - name: Install PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
           tools: none
 
-      - name: 🔍 Validate PHP syntax
+      - name: Validate PHP syntax
         run: git ls-files | grep '\.php$' | xargs -P4 -I{} php -l {}
 
   tests:
-    name: 🧪 Run tests
+    name: Run tests
     runs-on: ubuntu-24.04
 
     steps:
-      - name: 📥 Checkout code
-        uses: actions/checkout@v6
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
 
-      - name: 🐘 Install PHP
+      - name: Install PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
           extensions: intl, sockets, sqlite3, pdo_sqlite
           coverage: none
 
-      - name: 📦 Install dependencies
+      - name: Install dependencies
         run: composer install --no-interaction --prefer-dist --no-progress
 
-      - name: 🛡️ Audit dependencies
+      - name: Audit dependencies
         run: composer audit
 
-      - name: 🎨 Check code style
+      - name: Check code style
         run: vendor/bin/pint --test
 
-      - name: 🧰 Prepare environment
+      - name: Prepare environment
         run: |
           cp .env.example .env
           php artisan key:generate
 
-      - name: 🧪 Run test suite
+      - name: Run test suite
         run: php artisan test
+
+  image:
+    name: Image smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: app:ci
+          cache-from: type=gha,scope=ci
+          cache-to: type=gha,mode=max,scope=ci
+      - name: Smoke test
+        run: |
+          docker run --rm --entrypoint php app:ci artisan --version | grep -F 'Laravel Framework'

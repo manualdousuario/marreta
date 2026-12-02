@@ -19,17 +19,41 @@ final class UrlGuard
         'subscription', 'subscribe', 'premium', 'checkout', 'payment', 'billing',
     ];
 
+    private const MAX_COMPOUND_TOKENS = 2;
+
     public function isRestrictedUrl(string $url): bool
     {
-        $urlLower = strtolower($url);
+        $normalized = strtolower(rawurldecode($url));
+        $segments = preg_split('#[/.?&=\#:;]+#', $normalized, -1, PREG_SPLIT_NO_EMPTY) ?: [];
 
-        foreach (self::RESTRICTED_KEYWORDS as $keyword) {
-            if (str_contains($urlLower, $keyword)) {
+        foreach ($segments as $segment) {
+            if ($this->matchesKeyword($segment)) {
                 return true;
+            }
+
+            $tokens = preg_split('#[-_]+#', $segment, -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            if (count($tokens) < 2 || count($tokens) > self::MAX_COMPOUND_TOKENS) {
+                continue;
+            }
+
+            foreach ($tokens as $token) {
+                if ($this->matchesKeyword($token)) {
+                    return true;
+                }
             }
         }
 
         return false;
+    }
+
+    private function matchesKeyword(string $token): bool
+    {
+        if (in_array($token, self::RESTRICTED_KEYWORDS, true)) {
+            return true;
+        }
+
+        return str_ends_with($token, 's')
+            && in_array(substr($token, 0, -1), self::RESTRICTED_KEYWORDS, true);
     }
 
     public function checkRestricted(string $url): void
